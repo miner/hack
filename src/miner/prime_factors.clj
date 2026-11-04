@@ -194,7 +194,7 @@
 
 
 
-
+;; Needs check in recent version of Clojure!
 ;; faster than generic `into` if you have known vector args
 (defmacro intov [v1 v2]
   `(reduce conj ~v1 ~v2))
