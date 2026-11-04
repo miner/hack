@@ -55,7 +55,7 @@
 (defn prime-factors3
   ([^long n]
    (cond (<= n 1) ()
-         (even? n) (cons 2 (lazy-seq (prime-factors3 (/ n 2))))
+         (even? n) (cons 2 (lazy-seq (prime-factors3 (quot n 2))))
          :else (prime-factors3 n 3)))
   ([^long n ^long candidate]
    (when (> n 2)
@@ -63,6 +63,8 @@
        (cond (< q candidate) (list n)
              (zero? (rem n candidate)) (cons candidate (lazy-seq (prime-factors3 q candidate)))
              :else (recur n (+ 2 candidate)))))))
+
+
 
 (comment
   (dotimes [_ 100]
@@ -75,17 +77,20 @@
 ;;; How useful is laziness for factors?  Seems like you will always want all the factors so
 ;;; you might as well be eager.
 
-(defn prime-factors4
-  ([^long n]
-   (cond (<= n 1) ()
-         (even? n) (cons 2 (prime-factors4 (/ n 2)))
-         :else (prime-factors4 n 3)))
-  ([^long n ^long candidate]
-   (when (> n 2)
-     (let [q (quot n candidate)]
-       (cond (< q candidate) (list n)
-             (zero? (rem n candidate)) (cons candidate (prime-factors4 q candidate))
-             :else (recur n (+ 2 candidate)))))))
+;;; much faster
+
+;;; faster eager, with accumulator
+
+(defn prime-factors4 [^long n]
+  (loop [n n res nil]
+    (cond (<= n 1) res
+          (even? n) (recur (quot n 2) (conj res 2))
+          :else (loop [n n candidate 3 res res]
+                  (let [q (quot n candidate)]
+                    (cond (< q candidate) (conj res n)
+                          (zero? (rem n candidate)) (recur q candidate (conj res candidate))
+                          :else (recur n (+ 2 candidate) res)))))))
+
 
 
 (defn prime1? [n]
