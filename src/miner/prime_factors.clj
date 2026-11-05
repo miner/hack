@@ -91,6 +91,16 @@
                           (zero? (rem n candidate)) (recur q candidate (conj res candidate))
                           :else (recur n (+ 2 candidate) res)))))))
 
+;;; slower with vectors, transient
+(defn prime-factors45 [^long n]
+  (loop [n n res (transient [])]
+    (cond (<= n 1) (persistent! res)
+          (even? n) (recur (quot n 2) (conj! res 2))
+          :else (loop [n n candidate 3 res res]
+                  (let [q (quot n candidate)]
+                    (cond (< q candidate) (persistent! (conj! res n))
+                          (zero? (rem n candidate)) (recur q candidate (conj! res candidate))
+                          :else (recur n (+ 2 candidate) res)))))))
 
 
 (defn prime1? [n]
