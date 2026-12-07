@@ -62,7 +62,7 @@
 (defn double-second [[op1 op2]]
   [[op1 op2 op2] [op2 op1 op2]])
 
-;;; Fixed? BUG must allow double and triple ops!
+;;; Fixed bug: must allow double and triple ops! and repeated ops, [1 2 1] etc.
 (defn combo-ops3 [ops]
   (let [permcomb2 (c/permuted-combinations ops 2)]
   (-> [[]]
