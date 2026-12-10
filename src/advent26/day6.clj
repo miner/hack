@@ -1,5 +1,7 @@
 (ns advent26.day6
   (:require [clojure.string :as str])
+  (:require [clojure.set :as set])
+  (:require [clojure.math :as m])
   (:require [clojure.math.combinatorics :as c]))
 
 
@@ -79,10 +81,13 @@
 ;;; from coords for 1,2,3 is seems offset from origin.  I'm expecting coords in [0..41]
 
 
+;; new version returns {:conn map-id-to-conn-set :level map-id-to-outerlevel}
+;; nesting original light-graph
+
 (defn augment-levels [light-graph]
   (loop [m light-graph lev 0 lmap {}]
     (if (= (count m) 1)
-      (assoc lmap (first (keys m)) lev)
+      {:conn light-graph :level (assoc lmap (first (keys m)) lev)}
       (let [corners-and-edges (remove #(= (count (get m %)) 4) (keys m))]
         ;; (println corners-and-edges)
         (recur (reduce disconnect m corners-and-edges)
@@ -108,6 +113,80 @@
 ;;; outer corner has only two at same level
 ;;; outer edge has two same and one less
 
+;;; you can follow from a node to its two nearest diagonals (if you have level and conn
+;;; info) by following same level nodes until one is a diagonal
+
+(defn conns [alg node]
+  ((:conn alg) node))
+
+(defn level [alg node]
+  ((:level alg) node))
+
+
+(defn corner? [alg node]
+  (let [lg (:conn alg)
+        lmap (:level alg)
+        lev (lmap node)]
+    (and (zero? lev)
+         (= (count (lg node)) 2))))
+
+(defn center? [alg node]
+  (let [lg (:conn alg)
+        lmap (:level alg)
+        lev (lmap node)]
+    (if (= (count lg) 1)
+      (= node (first (keys lg)))
+      (every? #(= (dec lev) (lmap %)) (lg node)))))
+
+
+(defn diagonal? [alg node]
+  (let [lg (:conn alg)
+        lmap (:level alg)
+        lev (lmap node)
+        conlevs (sort (map lmap (lg node)))]
+    (if (zero? lev)
+      ;; corner counts as special diagonal
+      (= (count conlevs) 2)
+      (= conlevs [(dec lev) (dec lev) lev lev]))))
+
+
+(defn edge? [alg node]
+  (let [lg (:conn alg)
+        lmap (:level alg)
+        lev (lmap node)]
+    (= (count (lg node)) 3)))
+
+
+
+(defn nearest-diagonal-paths [alg node]
+  (when-not (center? alg node)
+    (let [ndlev (level alg node)
+          diag-path (fn [path]
+                      (let [nd (peek path)]
+                        (if (diagonal? alg nd)
+                          path
+                          (let [prev (peek (pop path))]
+                            (recur (conj path (first (filter #(and (not= prev %)
+                                                                   (= (level alg %) ndlev))
+                                                             (conns alg nd)))))))))]
+
+      (map #(diag-path (vector node %))
+           (filter (fn [c] (= (level alg c) ndlev)) (conns alg node))))))
+
+
+(defn diagonal-to-corner [alg node]
+  (if (corner? alg node)
+    [node]
+    (when (diagonal? alg node)
+      (loop [dpath [node]]
+        (let [nd (peek dpath)]
+          (if (corner? alg nd)
+            dpath
+            (let [olev (dec (level alg nd))
+                  outers (filter #(= olev (level alg %)) (conns alg nd))
+                  diag (first (disj (apply set/intersection (map #(conns alg %) outers))
+                                    nd))]
+              (recur (conj dpath diag)))))))))
 
 ;;; pick a corner, call it A, pick a conn, proceed along same level until you find another
 ;;; corner, label it B, etc. to C and D.  Now you have a base orientation that you can flip
@@ -135,9 +214,120 @@
 ;; (map (juxt identity lll ) (lg 1461))
 ;; ([1017 19] [1260 19] [1315 19] [679 19])
 
+
+;; (nearest-diagonal-paths alg 1)
+;; ([1 1605 1452 867 1536 1326 353 1167 430 47]
+;;  [1 925 1301 324 294 144 1159 424 501 1528 1296 889 312 721 480 1598 1465 780 952 1280 1410 1248 1501 729])
+;; user=> (map count *1)
+;; (10 24)
+;; 
+;; user=> (nearest-diagonal-paths alg 2)
+;; ([2 1558 1551 1031 1101 1435 1202 1199 730 1019 645 198 422 21 1235 1087 1353 415 1067 477
+;;   847 161 767 1053 984]
+;;  [2 286 1269])
+;; user=> (map count *1)
+;; (25 3)
+;; 
+;; user=> (nearest-diagonal-paths alg 3)
+;; ([3 64 1402 1385 1294 47]
+;;  [3 1591 1128 1485 1047 895 737 91 1568 285 546 590 680 497 1041 1381 1139 1647 1085 407 43 221 725 629 71 914 1580 944])
+;; user=> (map count *1)
+;; (6 28)
+
+;;; 47 is the common diagonal for points 1 and 3 (both on the same level 4 so they must
+;;; share a diagonal.  Well they're close enough by coords to imply they have a shared
+;;; diagonal.
+
+;; (diagonal-to-corner alg 47)
+;; 47 is known at level 4, other diagonals going out -1 per level, 1644 is a corner at level 0
+;; [47 1223 431 128 1644]
+
+;; (diagonal-to-corner alg 729)  -- other diag from point 1
+;; [729 1581 397 241 1182]
+
+;; (diagonal-to-corner alg 944) -- other diag from point 3
+;; [944 1285 1333 364 876]
+
+;; from point 2 (level 7)
+;; (diagonal-to-corner alg 984)
+;; [984 67 990 944 1285 1333 364 876]
+;; (diagonal-to-corner alg 1269)
+;; [1269 201 652 381 855 1245 1627 280]
+;; 
+
+
+;;; outer edges in order, from each corner -- need to orientate the corners to get the
+;;; coords right for the known points.
+
+;;; corners [280 1182 1664 876] or some cycle
+;;; corners 1182 to 280 increasing X
+;;;         1164 to 876 bottom row
+
+;; (nearest-diagonal-paths alg 280)
+;; [280 237 1493 1626 1028 742 329 1304 487 500 496 1277 317 1590 1192 93 1649 99 839 171 726 1424 1534 254 307 1196 740 1608 234 907 1295 1589 455 25 1151 707 512 965 1606 1273 1182] 
+;; 
+;; [280 771 327 1211 318 528 993 264 36 152 1324 112 1209 1187 806 1044 986 823 412 1170 769 1286 465 333 1375 935 619 549 1585 584 30 1532 389 1121 821 1305 377 977 1433 1569 876]
+;; 
+;; 
+;; (nearest-diagonal-paths alg 1182)
+;; 
+;; ;;; call this column 0
+;; [1182 115 1271 556 1409 205 1407 1358 1369 625 1441 665 951 743 748 1205 57 401 589 885 1124 877 1445 878 1668 1506 1575 956 1084 120 973 535 27 189 762 563 1360 1594 1241 230 1644]
+;; 
+;; 
+;; ;;; -- NO wrong one!
+;;  [1182 1273 1606 965 512 707 1151 25 455 1589 1295 907 234 1608 740 1196 307 254 1534 1424 726 171 839 99 1649 93 1192 1590 317 1277 496 500 487 1304 329 742 1028 1626 1493 237 280]
+;; 
+;; (nearest-diagonal-paths alg 1644)
+;; 
+;; [1644 230 1241 1594 1360 563 762 189 27 535 973 120 1084 956 1575 1506 1668 878 1445 877 1124 885 589 401 57 1205 748 743 951 665 1441 625 1369 1358 1407 205 1409 556 1271 115 1182] 
+;;
+;; new idea for top!
+;; [1644 1190 1216 1036 362 382 628 782 72 842 540 247 1022 1126 1068 1670 879 193 1397 1032 1060 368 545 1357 1038 325 603 69 319 202 1058 689 710 1576 559 182 491 463 964 1303 876]
+;; 
+;;  (nearest-diagonal-paths alg 876)
+;; ([876 1303 964 463 491 182 559 1576 710 689 1058 202 319 69 603 325 1038 1357 545 368 1060 1032 1397 193 879 1670 1068 1126 1022 247 540 842 72 782 628 382 362 1036 1216 1190 1644]
+;; 
+;;  [876 1569 1433 977 377 1305 821 1121 389 1532 30 584 1585 549 619 935 1375 333 465 1286 769
+;;   1170 412 823 986 1044 806 1187 1209 112 1324 152 36 264 993 528 318 1211 327 771 280]
+
+
+;;; node 1 and node 3 have common diagonal 47
+
 (defn neighbor-level [light-graph levelmap node]
   (into [[node (levelmap node)]]
         (map (juxt identity levelmap) (light-graph node))))
+
+(defn show-node [alg node]
+  (let [light-graph (:conn alg)
+        levelmap (:level alg)]
+    (into [[node (levelmap node)]]
+          (map (juxt identity levelmap) (light-graph node)))))
+
+
+ (defn augment-index [alg top-row]
+   (let [offset (count top-row)]
+     (loop [mp (zipmap top-row (range)) rowv [top-row]]
+       (if (= (count rowv) offset)
+         (assoc alg :index mp)
+         (let [new-assignments
+               (reduce (fn [m x]
+                         (if (contains? mp x)
+                           m
+                           (if-let [above (first (keep mp (conns alg x)))]
+                             (assoc m x (+ offset above))
+                             m)))
+                       {}
+                       (mapcat #(conns alg %) (peek rowv)))]
+           (recur (merge mp new-assignments) (conj rowv (vec (keys new-assignments)))))))))
+           
+
+(defn coords
+  ([ilg node] (coords ilg [0 0] node))
+  ([ilg [dx dy] node]
+  (when-let [i ((:index ilg) node)]
+    (let [row-cnt (long (m/sqrt (count (:index ilg))))]
+      [(+ (rem i row-cnt) dx) (+ (quot i row-cnt) dy)]))))
 
 
 ;;; natural coords 0-40 center at 20
@@ -147,34 +337,45 @@
 ;;; level 4 -- 4 or 36
 ;;; level 7 -- 7 or 33
 
-;; shift        -19 -25    -22 -26
-;; 1 4 [47 30]   28 5      25  4
-;; 3 4 [56 35]   37 10     34 9
-;; 2 7 [29 59]   10 34     7 33
 
-;; 47 -33 -9
-;; 30 -26 +6
-;; 56 -42 -20
-;; 35 -31 +1
-
-;; 29 -22 +4
-;; 59 -52 -26
+;; 1 4 [47 30]
+;; 3 4 [56 35]
+;; 2 7 [29 59]
 
 ;; also consider flip over so 40-complement
+;;; after assigning corners and calculated index, natural coords, we have
 
-;;;; another idea -- subtract to get one zero -29 -30
-;; 47 18
-;; 30  0
+;;; with top as 1182->280  NO
+;; (coords ilg 2026)  [13 14]
+;; (coords ilg 1)   [4 27]  -43 -3
+;; (coords ilg 2)   [33 9]  +4 +50
+;; (coords ilg 3)   [9 36]  -20 -33
+;; (coords ilg 1182)  [0 0]
 
-;; 56 27
-;; 35  5
 
-;; 29  0
-;; 59 20
+;;; changed top to 1644->944  NO
+;; (coords ilg 1)  [4 13]   +43 +17
+;; (coords ilg 2)  [33 31]  +4 -4
+;; (coords ilg 3)  [9 4]    +20 -44
+;; (coords ilg 2026)  [13 26]
 
-;; 1 4 [18  0]
-;; 3 4 [27  5]
-;; 2 7 [ 0 29]
+
+;;; with top 1182->1644 --- Good! has same offsets
+;; (coords ilg 1) [27 4]  -20 -26
+;; (coords ilg 2) [9 33]  -20 -26
+;; (coords ilg 3) [36 9]  -20 -26
+;; so add [20 26] to ilg coords to get answer
+;; (coords ilg 2026)  [14 13] => [34 39] or 34,39
+
+;;; FINAL ANSWER:  34,39
+
+
+#_ (def lg (parse-lights input6))
+
+#_ (def alg (augment-levels lg))
+
+
+
 
 ;;; very long input so nothing is below in file
 
